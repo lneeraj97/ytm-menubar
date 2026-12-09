@@ -31,9 +31,9 @@ enum Layout {
     static let rowHeight: CGFloat = 56
 }
 
-func drawText(_ text: String, in rect: NSRect, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left) {
+func drawText(_ text: String, in rect: NSRect, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left, wraps: Bool = false) {
     let style = NSMutableParagraphStyle()
-    style.lineBreakMode = .byTruncatingTail
+    style.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
     style.alignment = alignment
     (text as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
                             attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
@@ -155,7 +155,7 @@ final class PlayerView: BitmapView {
         guard let snapshot = player.snapshot else {
             drawText("ytm-rs isn't running", in: NSRect(x: 24, y: 24, width: 312, height: 22), font: .systemFont(ofSize: 16), color: Colors.bright)
             drawText("Or its remote control is off: turn on Settings › Stream Deck in ytm-rs.",
-                     in: NSRect(x: 24, y: 52, width: 312, height: 40), font: .systemFont(ofSize: 13), color: Colors.dim)
+                     in: NSRect(x: 24, y: 52, width: 312, height: 40), font: .systemFont(ofSize: 13), color: Colors.dim, wraps: true)
             return
         }
         Colors.line.setFill()
