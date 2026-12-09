@@ -140,7 +140,7 @@ final class Player: NSObject, NSWindowDelegate {
 
     func coverLoaded(_ url: String) {
         guard let root else { return }
-        if snapshot?.coverURL == url { root.header.setNeedsDisplay(NSRect(x: 20, y: 72, width: 40, height: 40)) }
+        if snapshot?.coverURL == url { root.header.needsDisplay = true }
         root.table.enumerateAvailableRowViews { rowView, _ in
             if let row = rowView.view(atColumn: 0) as? QueueRowView, row.item?.coverURL == url { row.needsDisplay = true }
         }
@@ -164,7 +164,6 @@ final class Player: NSObject, NSWindowDelegate {
         panel.isOpaque = false
         panel.hasShadow = true
         panel.delegate = self
-        root.wantsLayer = true
         root.layer?.cornerRadius = 10
         root.layer?.masksToBounds = true
         panel.contentView = root
@@ -186,6 +185,9 @@ final class Player: NSObject, NSWindowDelegate {
         root = nil
         updateTick()
         closedAt = Date()
+        // Give the freed view bitmaps' pages back. Malloc keeps freed large blocks for reuse,
+        // and Core Animation lets go of the last frame a moment after the window goes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { malloc_zone_pressure_relief(nil, 0) }
     }
 
     // Gone as soon as you click elsewhere, like a menu.

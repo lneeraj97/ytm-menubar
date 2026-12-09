@@ -1,4 +1,4 @@
-// The popup's views. All plain AppKit views that draw themselves, so a snapshot redraws
+// The popup's views. Plain AppKit views that draw themselves, so a snapshot redraws
 // only the part that changed: the seek row once a second, the header on a new song,
 // the list when the queue changes.
 
@@ -69,12 +69,46 @@ func symbol(_ name: String, size: CGFloat, color: NSColor) -> NSImage? {
     return image
 }
 
+/// A view that draws on the CPU into a bitmap and hands that to its layer. A plain
+/// `draw(_:)` view, once redrawn, makes AppKit draw layers on the GPU, which costs
+/// ~120 MB of graphics memory for as long as redraws keep coming (measured on macOS 27,
+/// also in a 30-line test app). Subclasses still just override `draw(_:)`.
+class BitmapView: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        let scale = window?.backingScaleFactor ?? 2
+        guard let layer, bounds.width > 0, bounds.height > 0,
+              let context = CGContext(data: nil, width: Int(bounds.width * scale), height: Int(bounds.height * scale),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return }
+        context.translateBy(x: 0, y: bounds.height * scale)
+        context.scaleBy(x: scale, y: -scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        draw(bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        layer.contents = context.makeImage()
+        layer.contentsScale = scale
+    }
+}
+
 final class PopupPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
 /// The whole popup: background, divider, "Up next" heading, Quit, and the three live parts.
-final class PlayerView: NSView {
+final class PlayerView: BitmapView {
     unowned let player: Player
     let header: HeaderView
     let seek: SeekView
@@ -82,8 +116,6 @@ final class PlayerView: NSView {
     let scroll = NSScrollView()
     let quitRect = NSRect(x: Layout.width - 60, y: Layout.height - Layout.footerHeight, width: 60, height: Layout.footerHeight)
     var quitHovered = false
-
-    override var isFlipped: Bool { true }
 
     init(player: Player) {
         self.player = player
@@ -151,7 +183,7 @@ final class PlayerView: NSView {
 }
 
 /// Controls row, then the song: cover, title, artist.
-final class HeaderView: NSView {
+final class HeaderView: BitmapView {
     enum Button: CaseIterable {
         case shuffle, prev, play, next, repeatMode
 
@@ -180,8 +212,6 @@ final class HeaderView: NSView {
     unowned let player: Player
     var hovered: Button?
     var pressed: Button?
-
-    override var isFlipped: Bool { true }
 
     init(player: Player) {
         self.player = player
@@ -262,15 +292,13 @@ final class HeaderView: NSView {
 }
 
 /// Elapsed time, the seek bar, total time. The only part that changes every second.
-final class SeekView: NSView {
+final class SeekView: BitmapView {
     unowned let player: Player
     var hovering = false
     /// Where a drag on the bar is, 0...1, until the mouse is let go.
     var dragFraction: Double?
     var barRect = NSRect.zero
     let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-
-    override var isFlipped: Bool { true }
 
     init(player: Player) {
         self.player = player
@@ -418,12 +446,10 @@ final class QueueClipView: NSClipView {
     }
 }
 
-final class QueueRowView: NSView {
+final class QueueRowView: BitmapView {
     unowned let player: Player
     var item: QueueItem?
     var hovered = false { didSet { if hovered != oldValue { needsDisplay = true } } }
-
-    override var isFlipped: Bool { true }
 
     init(player: Player) {
         self.player = player
