@@ -72,7 +72,8 @@ func symbol(_ name: String, size: CGFloat, color: NSColor) -> NSImage? {
 /// A view that draws on the CPU into a bitmap and hands that to its layer. A plain
 /// `draw(_:)` view, once redrawn, makes AppKit draw layers on the GPU, which costs
 /// ~120 MB of graphics memory for as long as redraws keep coming (measured on macOS 27,
-/// also in a 30-line test app). Subclasses still just override `draw(_:)`.
+/// also in a 30-line test app). Subclasses still just override `draw(_:)`, and always
+/// redraw whole: a bitmap this small costs less to redraw than to patch.
 class BitmapView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -174,7 +175,7 @@ final class PlayerView: BitmapView {
 
     func setQuitHovered(_ hovered: Bool) {
         quitHovered = hovered
-        setNeedsDisplay(quitRect)
+        needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -265,8 +266,8 @@ final class HeaderView: BitmapView {
 
     func setHovered(_ button: Button?) {
         guard button != hovered else { return }
-        for changed in [hovered, button].compactMap({ $0 }) { setNeedsDisplay(changed.frame) }
         hovered = button
+        needsDisplay = true
     }
 
     override func mouseMoved(with event: NSEvent) { setHovered(button(at: event)) }
@@ -274,13 +275,13 @@ final class HeaderView: BitmapView {
 
     override func mouseDown(with event: NSEvent) {
         pressed = button(at: event)
-        if let pressed { setNeedsDisplay(pressed.frame) }
+        needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
         guard let pressed else { return }
         self.pressed = nil
-        setNeedsDisplay(pressed.frame)
+        needsDisplay = true
         if button(at: event) == pressed { player.send(command(pressed.command)) }
     }
 
