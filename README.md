@@ -37,3 +37,7 @@ To start it at login, add the app in **System Settings › General › Login Ite
   about 120 MB of graphics memory here.
 - Covers are fetched at 80 px (the size they're shown at), only for rows on screen,
   and kept in a 4 MB in-memory cache.
+
+## License
+
+GPL-3.0, the same as ytm-rs. See [LICENSE](LICENSE).
