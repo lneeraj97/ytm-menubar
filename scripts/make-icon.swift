@@ -1,5 +1,5 @@
-// Draws AppIcon.icns: ytm-rs's red smiley under a menu bar, on a dark macOS
-// rounded square. Run from the repo root: swift scripts/make-icon.swift
+// Draws AppIcon.icns: ytm-rs's smiley face in white on a red macOS rounded square.
+// Run from the repo root: swift scripts/make-icon.swift
 import AppKit
 
 func png(_ size: Int) -> Data {
@@ -15,31 +15,20 @@ func png(_ size: Int) -> Data {
     let body = NSRect(x: 100, y: 100, width: 824, height: 824)
     let shape = NSBezierPath(roundedRect: body, xRadius: 185, yRadius: 185)
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 24, color: NSColor.black.withAlphaComponent(0.35).cgColor)
-    NSColor(srgbRed: 0.13, green: 0.13, blue: 0.14, alpha: 1).setFill()
+    ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 24, color: NSColor.black.withAlphaComponent(0.3).cgColor)
+    NSColor.white.setFill()
     shape.fill()
     ctx.restoreGState()
-    NSGradient(starting: NSColor(srgbRed: 0.22, green: 0.22, blue: 0.24, alpha: 1),
-               ending: NSColor(srgbRed: 0.09, green: 0.09, blue: 0.10, alpha: 1))!.draw(in: shape, angle: -90)
+    NSGradient(starting: NSColor(srgbRed: 1, green: 0.3, blue: 0.27, alpha: 1),
+               ending: NSColor(srgbRed: 0.85, green: 0, blue: 0.05, alpha: 1))!.draw(in: shape, angle: -90)
 
-    // A menu bar along the top, with ytm-rs's mark as its item.
-    let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
-    ctx.saveGState()
-    shape.addClip()
-    NSColor.white.withAlphaComponent(0.88).setFill()
-    NSRect(x: 100, y: 800, width: 824, height: 124).fill()
-    ctx.restoreGState()
-    red.setFill()
-    NSBezierPath(roundedRect: NSRect(x: 700, y: 836, width: 80, height: 54), xRadius: 14, yRadius: 14).fill()
-
-    // ytm-rs's smiley below it, as the popup.
-    NSBezierPath(roundedRect: NSRect(x: 232, y: 230, width: 560, height: 420), xRadius: 110, yRadius: 110).fill()
+    // ytm-rs's smiley face, in white.
     NSColor.white.set()
-    NSBezierPath(ovalIn: NSRect(x: 370, y: 480, width: 76, height: 76)).fill()
-    NSBezierPath(ovalIn: NSRect(x: 578, y: 480, width: 76, height: 76)).fill()
+    NSBezierPath(ovalIn: NSRect(x: 335, y: 520, width: 100, height: 100)).fill()
+    NSBezierPath(ovalIn: NSRect(x: 589, y: 520, width: 100, height: 100)).fill()
     let smile = NSBezierPath()
-    smile.appendArc(withCenter: NSPoint(x: 512, y: 430), radius: 130, startAngle: 200, endAngle: 340)
-    smile.lineWidth = 48
+    smile.appendArc(withCenter: NSPoint(x: 512, y: 460), radius: 170, startAngle: 200, endAngle: 340)
+    smile.lineWidth = 62
     smile.lineCapStyle = .round
     smile.stroke()
 
