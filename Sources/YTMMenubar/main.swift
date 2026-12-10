@@ -23,14 +23,14 @@ final class Covers {
         session.dataTask(with: small) { [weak self] data, _, _ in
             guard let self else { return }
             self.loading.remove(url)
-            guard let data, let image = Covers.square(data, pixels: 80) else { return }
-            self.cache.setObject(image, forKey: url as NSString, cost: 80 * 80 * 4)
+            guard let data, let image = Covers.square(data, pixels: 96) else { return }
+            self.cache.setObject(image, forKey: url as NSString, cost: 96 * 96 * 4)
             self.onLoad(url)
         }.resume()
         return nil
     }
 
-    /// Centre-cropped (video thumbnails are 16:9) and scaled to `pixels` square: 40 pt at 2x.
+    /// Centre-cropped (video thumbnails are 16:9) and scaled to `pixels` square: 48 pt at 2x.
     static func square(_ data: Data, pixels: Int) -> NSImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
@@ -99,6 +99,7 @@ final class Player: NSObject, NSWindowDelegate {
         guard let root else { return }
         guard let old, let new else {
             root.showConnected()
+            fitPanel()
             root.header.needsDisplay = true
             root.seek.needsDisplay = true
             root.table.reloadData()
@@ -111,7 +112,7 @@ final class Player: NSObject, NSWindowDelegate {
         }
         if old.upNext.count != new.upNext.count { root.needsDisplay = true }
         if old.title != new.title || old.artist != new.artist || old.coverURL != new.coverURL
-            || old.playing != new.playing || old.shuffle != new.shuffle || old.repeatMode != new.repeatMode {
+            || old.playing != new.playing || old.liked != new.liked || old.shuffle != new.shuffle || old.repeatMode != new.repeatMode {
             root.header.needsDisplay = true
         }
         if old.position != new.position || old.duration != new.duration || old.playing != new.playing {
@@ -153,10 +154,14 @@ final class Player: NSObject, NSWindowDelegate {
         open()
     }
 
+    /// Full height with a song, shorter while ytm-rs is away.
+    var panelHeight: CGFloat { snapshot == nil ? Layout.offlineHeight : Layout.height }
+
     func open() {
         guard let button = statusItem.button?.window?.frame else { return }
-        let root = PlayerView(player: self)
-        let panel = PopupPanel(contentRect: NSRect(x: 0, y: 0, width: Layout.width, height: Layout.height),
+        let height = panelHeight
+        let root = PlayerView(player: self, height: height)
+        let panel = PopupPanel(contentRect: NSRect(x: 0, y: 0, width: Layout.width, height: height),
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isReleasedWhenClosed = false
         panel.level = .popUpMenu
@@ -164,18 +169,33 @@ final class Player: NSObject, NSWindowDelegate {
         panel.isOpaque = false
         panel.hasShadow = true
         panel.delegate = self
-        root.layer?.cornerRadius = 10
-        root.layer?.masksToBounds = true
-        panel.contentView = root
+        panel.contentView = glassBackground(holding: root)
 
         let screen = (statusItem.button?.window?.screen ?? NSScreen.main)?.visibleFrame ?? .zero
         let x = min(max(button.midX - Layout.width / 2, screen.minX + 4), screen.maxX - Layout.width - 4)
-        panel.setFrameOrigin(NSPoint(x: x, y: button.minY - 4 - Layout.height))
+        panel.setFrameOrigin(NSPoint(x: x, y: button.minY - 4 - height))
         self.panel = panel
         self.root = root
         root.table.reloadData()
         panel.makeKeyAndOrderFront(nil)
         updateTick()
+    }
+
+    /// Grow or shrink from the bottom when ytm-rs comes or goes, the top staying under the icon.
+    func fitPanel() {
+        guard let panel, panel.frame.height != panelHeight else { return }
+        var frame = panel.frame
+        frame.origin.y += frame.height - panelHeight
+        frame.size.height = panelHeight
+        panel.setFrame(frame, display: true)
+        panel.invalidateShadow()
+    }
+
+    /// Starts ytm-rs, or brings its window forward if it's running.
+    func openYTMRS() {
+        close()
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "io.github.grapedjuice.ytm-rs") else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 
     func close() {

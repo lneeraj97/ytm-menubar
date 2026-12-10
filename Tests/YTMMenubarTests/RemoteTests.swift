@@ -43,9 +43,9 @@ final class RemoteTests: XCTestCase {
 
     func testSmallCoverURLs() {
         XCTAssertEqual(smallCoverURL("https://yt3.googleusercontent.com/abc=w544-h544-l90-rj"),
-                       "https://yt3.googleusercontent.com/abc=w80-h80-l90-rj")
+                       "https://yt3.googleusercontent.com/abc=w96-h96-l90-rj")
         XCTAssertEqual(smallCoverURL("https://lh3.googleusercontent.com/x=w120-h120-s-l90-rj"),
-                       "https://lh3.googleusercontent.com/x=w80-h80-l90-rj")
+                       "https://lh3.googleusercontent.com/x=w96-h96-l90-rj")
         XCTAssertEqual(smallCoverURL("https://i.ytimg.com/vi/abc/hqdefault.jpg?sqp=xyz&rs=1"),
                        "https://i.ytimg.com/vi/abc/mqdefault.jpg")
         XCTAssertEqual(smallCoverURL("https://example.com/a.png"), "https://example.com/a.png")

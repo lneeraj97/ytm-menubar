@@ -1,34 +1,40 @@
 // The popup's views. Plain AppKit views that draw themselves, so a snapshot redraws
 // only the part that changed: the seek row once a second, the header on a new song,
-// the list when the queue changes.
+// the list when the queue changes. They sit on glass (or a blur before macOS 26), so
+// every color is a system one or a light/dark pair.
 
 import AppKit
 
-func rgb(_ hex: Int) -> NSColor {
-    NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
-}
-
-// Zenwritten Dark, with a few quiet greys between its background and text.
 enum Colors {
-    static let background = rgb(0x191919)
-    static let hover = rgb(0x232323)
-    static let track = rgb(0x2b2b2b)
-    static let line = rgb(0x242424)
-    static let text = rgb(0xbbbbbb)
-    static let bright = rgb(0xe4e4e4)
-    static let dim = rgb(0x7c7c7c)
-    static let blue = rgb(0x6099c0)
+    /// `dark` in dark mode (and its high-contrast form), else `light`.
+    static func pair(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
+    }
+
+    static let card = pair(light: .white.withAlphaComponent(0.55), dark: .white.withAlphaComponent(0.08))
+    static let hover = pair(light: .black.withAlphaComponent(0.05), dark: .white.withAlphaComponent(0.08))
+    static let track = pair(light: .black.withAlphaComponent(0.12), dark: .white.withAlphaComponent(0.18))
+    static let chip = pair(light: .black.withAlphaComponent(0.06), dark: .white.withAlphaComponent(0.10))
+    static let text = NSColor.labelColor
+    static let dim = NSColor.secondaryLabelColor
 }
 
+/// Two cards on the panel: Now Playing on top, Up Next below, a footer line under them.
+/// While ytm-rs is away the panel is shorter and holds one card that says so.
 enum Layout {
-    static let width: CGFloat = 360
-    static let height: CGFloat = 620
-    static let headerHeight: CGFloat = 112
-    static let seekHeight: CGFloat = 42
-    static let dividerY: CGFloat = 154
+    static let width: CGFloat = 320
+    static let height: CGFloat = 560
+    static let offlineHeight: CGFloat = 296
+    static let panelRadius: CGFloat = 18
+    static let cardRadius: CGFloat = 14
+    static let nowPlaying = NSRect(x: 10, y: 10, width: 300, height: 141)
+    static let seek = NSRect(x: 10, y: 78, width: 300, height: 21)
+    static let upNextTop: CGFloat = 161
     static let listTop: CGFloat = 195
-    static let footerHeight: CGFloat = 40
-    static let rowHeight: CGFloat = 56
+    static let footerHeight: CGFloat = 32
+    static let rowHeight: CGFloat = 42
+    static let offlineCard = NSRect(x: 10, y: 10, width: 300, height: offlineHeight - 10 - footerHeight)
+    static let offlineButton = NSRect(x: 105, y: 174, width: 110, height: 30)
 }
 
 func drawText(_ text: String, in rect: NSRect, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left, wraps: Bool = false) {
@@ -41,6 +47,11 @@ func drawText(_ text: String, in rect: NSRect, font: NSFont, color: NSColor, ali
 
 func textWidth(_ text: String, font: NSFont) -> CGFloat {
     ceil((text as NSString).size(withAttributes: [.font: font]).width)
+}
+
+func fillRounded(_ rect: NSRect, radius: CGFloat, _ color: NSColor) {
+    color.setFill()
+    NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
 }
 
 func drawCover(_ image: NSImage?, in rect: NSRect, radius: CGFloat) {
@@ -58,15 +69,54 @@ func clock(_ seconds: Int) -> String {
 
 private var symbolCache: [String: NSImage] = [:]
 
-/// An SF Symbol in one colour, kept: the popup only ever uses a dozen of them.
+/// An SF Symbol in one colour, kept: the popup only ever uses a couple of dozen.
+/// Call it while drawing, so a light/dark colour resolves to the view's appearance.
 func symbol(_ name: String, size: CGFloat, color: NSColor) -> NSImage? {
-    let key = "\(name) \(size) \(color)"
+    let resolved = color.usingColorSpace(.sRGB) ?? color
+    let key = "\(name) \(size) \(resolved)"
     if let image = symbolCache[key] { return image }
     let config = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
-        .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+        .applying(NSImage.SymbolConfiguration(paletteColors: [resolved]))
     let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
     symbolCache[key] = image
     return image
+}
+
+func drawSymbol(_ image: NSImage, centeredIn frame: NSRect, fraction: CGFloat = 1) {
+    let origin = NSPoint(x: frame.midX - image.size.width / 2, y: frame.midY - image.size.height / 2)
+    image.draw(in: NSRect(origin: origin, size: image.size), from: .zero, operation: .sourceOver,
+               fraction: fraction, respectFlipped: true, hints: nil)
+}
+
+/// The glass the popup sits on: Liquid Glass on macOS 26 and later, which follows the
+/// Clear/Tinted setting and Reduce Transparency by itself; a popover blur before that.
+func glassBackground(holding content: NSView) -> NSView {
+    content.autoresizingMask = [.width, .height]
+    if #available(macOS 26, *) {
+        let glass = NSGlassEffectView(frame: content.frame)
+        glass.cornerRadius = Layout.panelRadius
+        glass.contentView = content
+        // Without the clip a dark, nearly square backing shows past the rounded corners.
+        glass.wantsLayer = true
+        glass.layer?.cornerRadius = Layout.panelRadius
+        glass.layer?.cornerCurve = .continuous
+        glass.layer?.masksToBounds = true
+        return glass
+    }
+    let blur = NSVisualEffectView(frame: content.frame)
+    blur.material = .popover
+    blur.blendingMode = .behindWindow
+    blur.state = .active
+    let r = Layout.panelRadius
+    let mask = NSImage(size: NSSize(width: r * 2 + 1, height: r * 2 + 1), flipped: false) { rect in
+        NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
+        return true
+    }
+    mask.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r)
+    mask.resizingMode = .stretch
+    blur.maskImage = mask
+    blur.addSubview(content)
+    return blur
 }
 
 /// A view that draws on the CPU into a bitmap and hands that to its layer. A plain
@@ -86,6 +136,8 @@ class BitmapView: NSView {
     override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { true }
 
+    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
+
     override func updateLayer() {
         let scale = window?.backingScaleFactor ?? 2
         guard let layer, bounds.width > 0, bounds.height > 0,
@@ -97,7 +149,8 @@ class BitmapView: NSView {
         context.scaleBy(x: scale, y: -scale)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        draw(bounds)
+        // Drawn outside AppKit's own pass, so light/dark colours need the appearance set here.
+        effectiveAppearance.performAsCurrentDrawingAppearance { self.draw(self.bounds) }
         NSGraphicsContext.restoreGraphicsState()
         layer.contents = context.makeImage()
         layer.contentsScale = scale
@@ -108,34 +161,37 @@ final class PopupPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
-/// The whole popup: background, divider, "Up next" heading, Quit, and the three live parts.
+/// The whole popup: the cards, the "Up Next" heading, the footer, and the three live parts.
 final class PlayerView: BitmapView {
+    enum Link { case open, quit }
+
     unowned let player: Player
     let header: HeaderView
     let seek: SeekView
     let table: QueueTable
     let scroll = NSScrollView()
-    let quitRect = NSRect(x: Layout.width - 60, y: Layout.height - Layout.footerHeight, width: 60, height: Layout.footerHeight)
-    var quitHovered = false
+    var hovered: Link?
+    let small = NSFont.systemFont(ofSize: 11)
 
-    init(player: Player) {
+    init(player: Player, height: CGFloat) {
         self.player = player
         header = HeaderView(player: player)
         seek = SeekView(player: player)
         table = QueueTable(player: player)
-        super.init(frame: NSRect(x: 0, y: 0, width: Layout.width, height: Layout.height))
+        super.init(frame: NSRect(x: 0, y: 0, width: Layout.width, height: height))
 
-        seek.frame.origin.y = Layout.headerHeight
-        let listHeight = Layout.height - Layout.listTop - Layout.footerHeight
-        scroll.frame = NSRect(x: 12, y: Layout.listTop, width: Layout.width - 24, height: listHeight)
-        scroll.contentView = QueueClipView()
+        let listBottom = Layout.height - Layout.footerHeight - 6
+        scroll.frame = NSRect(x: 16, y: Layout.listTop, width: Layout.width - 32, height: listBottom - Layout.listTop)
+        let clip = QueueClipView()
+        clip.drawsBackground = false
+        scroll.contentView = clip
         scroll.documentView = table
+        scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.backgroundColor = Colors.background
         table.tableColumns[0].width = scroll.contentSize.width
         for view in [header, seek, scroll] { addSubview(view) }
-        addTrackingArea(NSTrackingArea(rect: quitRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         showConnected()
     }
 
@@ -144,63 +200,112 @@ final class PlayerView: BitmapView {
     func showConnected() {
         let connected = player.snapshot != nil
         for view in [header, seek, scroll] { view.isHidden = !connected }
+        hovered = nil
         needsDisplay = true
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        Colors.background.setFill()
-        dirtyRect.fill()
-        let small = NSFont.systemFont(ofSize: 12)
-        drawText("Quit", in: NSRect(x: 0, y: Layout.height - 27, width: Layout.width - 20, height: 16),
-                 font: small, color: quitHovered ? Colors.text : Colors.dim, alignment: .right)
-        guard let snapshot = player.snapshot else {
-            drawText("ytm-rs isn't running", in: NSRect(x: 24, y: 24, width: 312, height: 22), font: .systemFont(ofSize: 16), color: Colors.bright)
-            drawText("Or its remote control is off: turn on Settings › Stream Deck in ytm-rs.",
-                     in: NSRect(x: 24, y: 52, width: 312, height: 40), font: .systemFont(ofSize: 13), color: Colors.dim, wraps: true)
-            return
+    var footerY: CGFloat { bounds.height - 25 }
+
+    func rect(_ link: Link) -> NSRect {
+        switch link {
+        case .open where player.snapshot == nil: Layout.offlineButton
+        case .open: NSRect(x: 10, y: footerY - 5, width: 90, height: 24)
+        case .quit: NSRect(x: bounds.width - 80, y: footerY - 5, width: 70, height: 24)
         }
-        Colors.line.setFill()
-        NSRect(x: 20, y: Layout.dividerY, width: Layout.width - 40, height: 1).fill()
-        let label = NSRect(x: 20, y: Layout.dividerY + 17, width: Layout.width - 40, height: 16)
-        drawText("Up next", in: label, font: .systemFont(ofSize: 12, weight: .medium), color: Colors.dim)
-        drawText("\(snapshot.upNext.count)", in: label, font: small, color: Colors.dim, alignment: .right)
     }
 
-    override func resetCursorRects() {
-        addCursorRect(quitRect, cursor: .pointingHand)
+    override func draw(_ dirtyRect: NSRect) {
+        let quitColor = hovered == .quit ? Colors.text : Colors.dim
+        drawText("Quit ⌘Q", in: NSRect(x: 0, y: footerY, width: bounds.width - 18, height: 14), font: small, color: quitColor, alignment: .right)
+        guard let snapshot = player.snapshot else { return drawOffline() }
+
+        let openColor = hovered == .open ? Colors.text : Colors.dim
+        drawText("Open ytm-rs", in: NSRect(x: 18, y: footerY, width: 120, height: 14), font: small, color: openColor)
+        fillRounded(Layout.nowPlaying, radius: Layout.cardRadius, Colors.card)
+        let upNext = NSRect(x: 10, y: Layout.upNextTop, width: 300, height: Layout.height - Layout.footerHeight - Layout.upNextTop)
+        fillRounded(upNext, radius: Layout.cardRadius, Colors.card)
+        let label = NSRect(x: 22, y: Layout.upNextTop + 10, width: 276, height: 16)
+        drawText("Up Next", in: label, font: .systemFont(ofSize: 12, weight: .semibold), color: Colors.text)
+        let count = snapshot.upNext.count
+        drawText(count == 1 ? "1 song" : "\(count) songs", in: label, font: .systemFont(ofSize: 12), color: Colors.dim, alignment: .right)
     }
 
-    override func mouseEntered(with event: NSEvent) { setQuitHovered(true) }
-    override func mouseExited(with event: NSEvent) { setQuitHovered(false) }
+    func drawOffline() {
+        fillRounded(Layout.offlineCard, radius: Layout.cardRadius, Colors.card)
+        let chip = NSRect(x: 134, y: 34, width: 52, height: 52)
+        fillRounded(chip, radius: 12, Colors.chip)
+        if let icon = symbol("antenna.radiowaves.left.and.right.slash", size: 20, color: Colors.dim) {
+            drawSymbol(icon, centeredIn: chip)
+        }
+        drawText("ytm-rs isn’t running", in: NSRect(x: 30, y: 100, width: 260, height: 20),
+                 font: .systemFont(ofSize: 15, weight: .semibold), color: Colors.text, alignment: .center)
+        drawText("Or its remote control is off. In ytm-rs, turn on Settings › Stream Deck.",
+                 in: NSRect(x: 30, y: 126, width: 260, height: 34), font: .systemFont(ofSize: 12), color: Colors.dim, alignment: .center, wraps: true)
 
-    func setQuitHovered(_ hovered: Bool) {
-        quitHovered = hovered
+        let button = Layout.offlineButton
+        let accent = NSColor.controlAccentColor
+        fillRounded(button, radius: 8, hovered == .open ? accent.blended(withFraction: 0.15, of: .white) ?? accent : accent)
+        drawText("Open ytm-rs", in: NSRect(x: button.minX, y: button.minY + 7, width: button.width, height: 17),
+                 font: .systemFont(ofSize: 13, weight: .medium), color: .white, alignment: .center)
+
+        let status = "Trying again every 2 seconds"
+        let width = textWidth(status, font: small)
+        let x = (bounds.width - width - 12) / 2
+        NSColor.systemOrange.setFill()
+        NSBezierPath(ovalIn: NSRect(x: x, y: 225, width: 6, height: 6)).fill()
+        drawText(status, in: NSRect(x: x + 12, y: 220, width: width + 2, height: 14), font: small, color: Colors.dim)
+    }
+
+    func link(at event: NSEvent) -> Link? {
+        let point = convert(event.locationInWindow, from: nil)
+        return [Link.open, .quit].first { rect($0).contains(point) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let link = link(at: event)
+        guard link != hovered else { return }
+        hovered = link
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = nil
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
-        if quitRect.contains(convert(event.locationInWindow, from: nil)) { NSApp.terminate(nil) }
+        switch link(at: event) {
+        case .open: player.openYTMRS()
+        case .quit: NSApp.terminate(nil)
+        case nil: break
+        }
     }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Controls row, then the song: cover, title, artist.
+/// The Now Playing card's contents: cover, title, artist, like, and the controls row.
+/// The card itself is drawn by PlayerView; this view and the seek row sit on it.
 final class HeaderView: BitmapView {
     enum Button: CaseIterable {
-        case shuffle, prev, play, next, repeatMode
+        case like, shuffle, prev, play, next, repeatMode
 
-        // Centred in the row with 10 pt gaps: 30, 38, 44, 38, 30 wide.
+        // In the card's own coordinates: like beside the title, then the controls row,
+        // spread edge to edge as in Control Center.
         var frame: NSRect {
             switch self {
-            case .shuffle: NSRect(x: 70, y: 21, width: 30, height: 30)
-            case .prev: NSRect(x: 110, y: 17, width: 38, height: 38)
-            case .play: NSRect(x: 158, y: 14, width: 44, height: 44)
-            case .next: NSRect(x: 212, y: 17, width: 38, height: 38)
-            case .repeatMode: NSRect(x: 260, y: 21, width: 30, height: 30)
+            case .like: NSRect(x: 258, y: 21, width: 30, height: 30)
+            case .shuffle: NSRect(x: 18, y: 96, width: 30, height: 30)
+            case .prev: NSRect(x: 74, y: 95, width: 32, height: 32)
+            case .play: NSRect(x: 132, y: 93, width: 36, height: 36)
+            case .next: NSRect(x: 194, y: 95, width: 32, height: 32)
+            case .repeatMode: NSRect(x: 252, y: 96, width: 30, height: 30)
             }
         }
 
         var command: String {
             switch self {
+            case .like: "like"
             case .shuffle: "shuffle"
             case .prev: "prev"
             case .play: "toggle"
@@ -216,7 +321,7 @@ final class HeaderView: BitmapView {
 
     init(player: Player) {
         self.player = player
-        super.init(frame: NSRect(x: 0, y: 0, width: Layout.width, height: Layout.headerHeight))
+        super.init(frame: Layout.nowPlaying)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
@@ -224,39 +329,37 @@ final class HeaderView: BitmapView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let snapshot = player.snapshot else { return }
-        Colors.background.setFill()
-        dirtyRect.fill()
+        drawCover(player.covers.image(snapshot.coverURL), in: NSRect(x: 12, y: 12, width: 48, height: 48), radius: 8)
+        drawText(snapshot.title, in: NSRect(x: 70, y: 18, width: 182, height: 17), font: .systemFont(ofSize: 13, weight: .semibold), color: Colors.text)
+        drawText(snapshot.artist, in: NSRect(x: 70, y: 37, width: 182, height: 16), font: .systemFont(ofSize: 12), color: Colors.dim)
         for button in Button.allCases { draw(button, snapshot) }
-
-        let cover = NSRect(x: 20, y: 72, width: 40, height: 40)
-        drawCover(player.covers.image(snapshot.coverURL), in: cover, radius: 8)
-        drawText(snapshot.title, in: NSRect(x: 70, y: 75, width: 270, height: 18), font: .systemFont(ofSize: 14, weight: .semibold), color: Colors.bright)
-        drawText(snapshot.artist, in: NSRect(x: 70, y: 94, width: 270, height: 16), font: .systemFont(ofSize: 12), color: Colors.dim)
     }
 
     func draw(_ button: Button, _ snapshot: Snapshot) {
         let frame = button.frame
-        let circle = NSBezierPath(ovalIn: frame)
-        let active = button == hovered
-        let modeColor = { (on: Bool) in on ? Colors.blue : Colors.dim }
-        let (name, size, color): (String, CGFloat, NSColor) = switch button {
-        case .shuffle: ("shuffle", 13, modeColor(snapshot.shuffle))
-        case .prev: ("backward.end.fill", 16, Colors.bright)
-        case .play: (snapshot.playing ? "pause.fill" : "play.fill", 18, Colors.background)
-        case .next: ("forward.end.fill", 16, Colors.bright)
-        case .repeatMode: (snapshot.repeatMode == "one" ? "repeat.1" : "repeat", 13, modeColor(snapshot.repeatMode != "off"))
+        let accent = NSColor.controlAccentColor
+        let on = switch button {
+        case .shuffle: snapshot.shuffle
+        case .repeatMode: snapshot.repeatMode != "off"
+        default: false
         }
-        if button == .play {
-            (active ? NSColor.white : Colors.bright).setFill()
-            circle.fill()
-        } else if active {
+        let (name, size, color): (String, CGFloat, NSColor) = switch button {
+        case .like: snapshot.liked ? ("heart.fill", 15, .systemPink) : ("heart", 15, Colors.dim)
+        case .shuffle: ("shuffle", 13, on ? accent : Colors.dim)
+        case .prev: ("backward.fill", 20, Colors.text)
+        case .play: (snapshot.playing ? "pause.fill" : "play.fill", 26, Colors.text)
+        case .next: ("forward.fill", 20, Colors.text)
+        case .repeatMode: (snapshot.repeatMode == "one" ? "repeat.1" : "repeat", 13, on ? accent : Colors.dim)
+        }
+        if on {
+            accent.withAlphaComponent(0.2).setFill()
+            NSBezierPath(ovalIn: frame).fill()
+        } else if button == hovered {
             Colors.hover.setFill()
-            circle.fill()
+            NSBezierPath(ovalIn: frame).fill()
         }
         guard let image = symbol(name, size: size, color: color) else { return }
-        let origin = NSPoint(x: frame.midX - image.size.width / 2, y: frame.midY - image.size.height / 2)
-        image.draw(in: NSRect(origin: origin, size: image.size), from: .zero, operation: .sourceOver,
-                   fraction: button == pressed ? 0.7 : 1, respectFlipped: true, hints: nil)
+        drawSymbol(image, centeredIn: frame, fraction: button == pressed ? 0.6 : 1)
     }
 
     func button(at event: NSEvent) -> Button? {
@@ -285,25 +388,21 @@ final class HeaderView: BitmapView {
         if button(at: event) == pressed { player.send(command(pressed.command)) }
     }
 
-    override func resetCursorRects() {
-        for button in Button.allCases { addCursorRect(button.frame, cursor: .pointingHand) }
-    }
-
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Elapsed time, the seek bar, total time. The only part that changes every second.
+/// Elapsed time, the seek bar, time left. The only part that changes every second.
 final class SeekView: BitmapView {
     unowned let player: Player
     var hovering = false
     /// Where a drag on the bar is, 0...1, until the mouse is let go.
     var dragFraction: Double?
     var barRect = NSRect.zero
-    let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
 
     init(player: Player) {
         self.player = player
-        super.init(frame: NSRect(x: 0, y: 0, width: Layout.width, height: Layout.seekHeight))
+        super.init(frame: Layout.seek)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
@@ -311,28 +410,25 @@ final class SeekView: BitmapView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let snapshot = player.snapshot else { return }
-        Colors.background.setFill()
-        dirtyRect.fill()
         let duration = snapshot.duration
         let elapsed = dragFraction.map { Int($0 * Double(duration)) } ?? player.shownPosition()
         let left = clock(elapsed)
-        let right = clock(duration)
+        let right = "-" + clock(max(0, duration - elapsed))
         let leftWidth = textWidth(left, font: font)
         let rightWidth = textWidth(right, font: font)
-        drawText(left, in: NSRect(x: 20, y: 12, width: leftWidth + 2, height: 16), font: font, color: Colors.dim)
-        drawText(right, in: NSRect(x: Layout.width - 20 - rightWidth - 2, y: 12, width: rightWidth + 2, height: 16), font: font, color: Colors.dim, alignment: .right)
+        let textY = bounds.midY - 6.5
+        drawText(left, in: NSRect(x: 12, y: textY, width: leftWidth + 2, height: 13), font: font, color: Colors.dim)
+        drawText(right, in: NSRect(x: bounds.width - 12 - rightWidth - 2, y: textY, width: rightWidth + 2, height: 13), font: font, color: Colors.dim, alignment: .right)
 
-        // A 16 pt tall target around a 3 pt line that thickens on hover.
-        barRect = NSRect(x: 30 + leftWidth, y: 12, width: Layout.width - 60 - leftWidth - rightWidth, height: 16)
-        let thickness: CGFloat = hovering || dragFraction != nil ? 5 : 3
+        // The whole row's height is the target around a 5 pt bar that thickens on hover.
+        barRect = NSRect(x: 20 + leftWidth, y: 0, width: bounds.width - 40 - leftWidth - rightWidth, height: bounds.height)
+        let thickness: CGFloat = hovering || dragFraction != nil ? 7 : 5
         let line = NSRect(x: barRect.minX, y: barRect.midY - thickness / 2, width: barRect.width, height: thickness)
-        Colors.track.setFill()
-        NSBezierPath(roundedRect: line, xRadius: thickness / 2, yRadius: thickness / 2).fill()
+        fillRounded(line, radius: thickness / 2, Colors.track)
         let done = duration > 0 ? min(1, Double(elapsed) / Double(duration)) : 0
         var filled = line
-        filled.size.width = line.width * done
-        Colors.text.setFill()
-        NSBezierPath(roundedRect: filled, xRadius: thickness / 2, yRadius: thickness / 2).fill()
+        filled.size.width = max(thickness, line.width * done)
+        fillRounded(filled, radius: thickness / 2, Colors.text)
     }
 
     func fraction(at event: NSEvent) -> Double {
@@ -371,7 +467,6 @@ final class SeekView: BitmapView {
         player.seek(to: dragFraction * Double(duration))
     }
 
-    override func resetCursorRects() { addCursorRect(barRect, cursor: .pointingHand) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
@@ -390,7 +485,7 @@ final class QueueTable: NSTableView, NSTableViewDataSource, NSTableViewDelegate 
         style = .plain
         rowHeight = Layout.rowHeight
         intercellSpacing = .zero
-        backgroundColor = Colors.background
+        backgroundColor = .clear
         selectionHighlightStyle = .none
         focusRingType = .none
         columnAutoresizingStyle = .uniformColumnAutoresizingStyle
@@ -461,18 +556,11 @@ final class QueueRowView: BitmapView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        Colors.background.setFill()
-        bounds.fill()
         guard let item else { return }
-        if hovered {
-            Colors.hover.setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
-        }
-        drawCover(player.covers.image(item.coverURL), in: NSRect(x: 8, y: 8, width: 40, height: 40), radius: 6)
-        let width = bounds.width - 68
-        drawText(item.title, in: NSRect(x: 60, y: 10, width: width, height: 18), font: .systemFont(ofSize: 14), color: Colors.text)
-        drawText(item.artist, in: NSRect(x: 60, y: 30, width: width, height: 16), font: .systemFont(ofSize: 12), color: Colors.dim)
+        if hovered { fillRounded(bounds, radius: 8, Colors.hover) }
+        drawCover(player.covers.image(item.coverURL), in: NSRect(x: 8, y: 6, width: 30, height: 30), radius: 5)
+        let width = bounds.width - 56
+        drawText(item.title, in: NSRect(x: 48, y: 5, width: width, height: 16), font: .systemFont(ofSize: 12), color: Colors.text)
+        drawText(item.artist, in: NSRect(x: 48, y: 21, width: width, height: 15), font: .systemFont(ofSize: 11), color: Colors.dim)
     }
-
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 }

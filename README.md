@@ -1,15 +1,28 @@
 # YTM Menubar
 
 A small menu bar player for [ytm-rs](https://github.com/grapedjuice/ytm-rs), in Swift and
-AppKit with no other dependencies. Click the menu bar icon for a popup with the
-controls, the song, a seek bar and the Up next list. ytm-rs still does all the
+AppKit with no other dependencies. Click the menu bar icon for a popup with two cards, in
+the style of Control Center: Now Playing (the song, a like button, a seek bar, and play
+controls with shuffle and repeat) and Up next. It sits on Liquid Glass on macOS 26 and
+later, and follows light and dark mode and your accent color. ytm-rs still does all the
 playing: this app only talks to it over ytm-rs's local remote-control WebSocket
 (`ws://127.0.0.1:26540`).
 
-<img src="docs/popup.png" width="360" alt="The popup: play controls, Bohemian Rhapsody by Queen with a seek bar, and the Up next list">
+<p>
+<img src="docs/popup.png" width="320" alt="The popup in dark mode: a Now Playing card with Sweet Child O' Mine by Guns N' Roses, a like button, a seek bar and play controls, and an Up next card listing the next songs">
+<img src="docs/popup-light.png" width="320" alt="The same popup in light mode">
+</p>
 
-It uses about 13 MB before you first open it, about 24 MB after,
-and about 40 MB while the popup is open.
+When ytm-rs isn't running, the popup says so, with a button that opens it:
+
+<img src="docs/not-running.png" width="320" alt="The popup when ytm-rs isn't running: a message, an Open ytm-rs button, and a line saying it tries again every 2 seconds">
+
+It uses about 14 MB before you first open it, about 29 MB after,
+and about 37 MB while the popup is open.
+
+**It needs a change in ytm-rs first.** ytm-rs's remote control doesn't yet send the Up
+next list or take seek and jump commands. A follow-up pull request to ytm-rs adds them;
+until it's merged, this app needs a ytm-rs built with that change.
 
 ## Build
 
@@ -24,7 +37,8 @@ swift test          # protocol and cover tests
 
 1. In ytm-rs, turn on **Settings › Stream Deck** (the remote control).
 2. Open `build/YTM Menubar.app`. It shows up only in the menu bar, not in the Dock.
-   Until ytm-rs answers, the popup says so and the app retries every 2 seconds.
+   Until ytm-rs answers, the popup says so, offers to open it, and the app retries every
+   2 seconds.
 
 To start it at login, add the app in **System Settings › General › Login Items**.
 
@@ -37,7 +51,9 @@ To start it at login, add the app in **System Settings › General › Login Ite
 - Views draw on the CPU into a small bitmap that becomes their layer's contents.
   Plain `draw(_:)` views, once redrawn, make AppKit draw on the GPU, which cost
   about 120 MB of graphics memory here.
-- Covers are fetched at 80 px (the size they're shown at), only for rows on screen,
+- The views draw with transparent backgrounds over the system's glass (or a blur before
+  macOS 26), so the glass, light and dark mode, and Reduce Transparency are the system's job.
+- Covers are fetched at 96 px (the largest size shown, 48 pt at 2x), only for rows on screen,
   and kept in a 4 MB in-memory cache.
 
 ## License

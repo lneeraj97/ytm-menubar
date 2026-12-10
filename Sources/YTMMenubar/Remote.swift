@@ -88,7 +88,7 @@ func command(_ cmd: String, value: Any? = nil, id: String? = nil) -> String {
 
 /// The same cover at about `pixels` square. YouTube Music's art URLs take a size; video
 /// thumbnails come in fixed sizes, of which mqdefault (320×180) is the smallest without black bars.
-func smallCoverURL(_ url: String, pixels: Int = 80) -> String {
+func smallCoverURL(_ url: String, pixels: Int = 96) -> String {
     if url.contains("googleusercontent.com"), let cut = url.range(of: "=w", options: .backwards) {
         return url[..<cut.lowerBound] + "=w\(pixels)-h\(pixels)-l90-rj"
     }
