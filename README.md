@@ -31,6 +31,7 @@ Needs the Xcode command line tools (Swift 5.9 or later), macOS 13 or later.
 ```sh
 ./build.sh          # makes build/YTM Menubar.app (ad-hoc signed)
 swift test          # protocol and cover tests
+swift scripts/make-icon.swift   # redraws AppIcon.icns, only if you change the icon
 ```
 
 ## Run
