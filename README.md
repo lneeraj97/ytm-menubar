@@ -9,7 +9,7 @@ playing: this app only talks to it over ytm-rs's local remote-control WebSocket
 (`ws://127.0.0.1:26540`).
 
 <p>
-<img src="docs/popup.png" width="320" alt="The popup in dark mode: a Now Playing card with Sweet Child O' Mine by Guns N' Roses, a like button, a seek bar and play controls, and an Up next card listing the next songs">
+<img src="docs/popup-dark.png" width="320" alt="The popup in dark mode: a Now Playing card with Sweet Child O' Mine by Guns N' Roses, a like button, a seek bar and play controls, and an Up next card listing the next songs">
 <img src="docs/popup-light.png" width="320" alt="The same popup in light mode">
 </p>
 
