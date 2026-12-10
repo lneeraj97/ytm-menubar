@@ -6,6 +6,8 @@ controls, the song, a seek bar and the Up next list. ytm-rs still does all the
 playing: this app only talks to it over ytm-rs's local remote-control WebSocket
 (`ws://127.0.0.1:26540`).
 
+<img src="docs/popup.png" width="360" alt="The popup: play controls, Bohemian Rhapsody by Queen with a seek bar, and the Up next list">
+
 It uses about 13 MB before you first open it, about 24 MB after,
 and about 40 MB while the popup is open.
 
