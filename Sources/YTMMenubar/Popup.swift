@@ -11,10 +11,13 @@ enum Colors {
         NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
     }
 
-    static let card = pair(light: .white.withAlphaComponent(0.55), dark: .white.withAlphaComponent(0.06))
+    static let card = pair(light: .white.withAlphaComponent(0.55), dark: .white.withAlphaComponent(0.08))
     static let hover = pair(light: .black.withAlphaComponent(0.05), dark: .white.withAlphaComponent(0.08))
     static let track = pair(light: .black.withAlphaComponent(0.12), dark: .white.withAlphaComponent(0.18))
     static let chip = pair(light: .black.withAlphaComponent(0.06), dark: .white.withAlphaComponent(0.10))
+    /// Painted over the glass: plain glass reads mid-grey in dark mode, while the system Now
+    /// Playing popup is near black. Glass's own tintColor is only a hint and can't go that dark.
+    static let panel = pair(light: .clear, dark: .black.withAlphaComponent(0.7))
     static let text = NSColor.labelColor
     static let dim = NSColor.secondaryLabelColor
 }
@@ -96,7 +99,6 @@ func glassBackground(holding content: NSView) -> NSView {
         let glass = NSGlassEffectView(frame: content.frame)
         glass.cornerRadius = Layout.panelRadius
         glass.contentView = content
-        Look.apply(to: glass)
         // Without the clip a dark, nearly square backing shows past the rounded corners.
         glass.wantsLayer = true
         glass.layer?.cornerRadius = Layout.panelRadius
@@ -164,7 +166,7 @@ final class PopupPanel: NSPanel {
 
 /// The whole popup: the cards, the "Up Next" heading, the footer, and the three live parts.
 final class PlayerView: BitmapView {
-    enum Link { case open, settings, quit }
+    enum Link { case open, quit }
 
     unowned let player: Player
     let header: HeaderView
@@ -211,17 +213,14 @@ final class PlayerView: BitmapView {
         switch link {
         case .open where player.snapshot == nil: Layout.offlineButton
         case .open: NSRect(x: 10, y: footerY - 5, width: 90, height: 24)
-        case .settings: NSRect(x: bounds.width - 140, y: footerY - 5, width: 60, height: 24)
         case .quit: NSRect(x: bounds.width - 80, y: footerY - 5, width: 70, height: 24)
         }
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        fillRounded(bounds, radius: Layout.panelRadius, Look.tint)
+        fillRounded(bounds, radius: Layout.panelRadius, Colors.panel)
         let quitColor = hovered == .quit ? Colors.text : Colors.dim
         drawText("Quit ⌘Q", in: NSRect(x: 0, y: footerY, width: bounds.width - 18, height: 14), font: small, color: quitColor, alignment: .right)
-        let settingsColor = hovered == .settings ? Colors.text : Colors.dim
-        drawText("Settings", in: NSRect(x: 0, y: footerY, width: bounds.width - 86, height: 14), font: small, color: settingsColor, alignment: .right)
         guard let snapshot = player.snapshot else { return drawOffline() }
 
         let openColor = hovered == .open ? Colors.text : Colors.dim
@@ -263,7 +262,7 @@ final class PlayerView: BitmapView {
 
     func link(at event: NSEvent) -> Link? {
         let point = convert(event.locationInWindow, from: nil)
-        return [Link.open, .settings, .quit].first { rect($0).contains(point) }
+        return [Link.open, .quit].first { rect($0).contains(point) }
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -281,7 +280,6 @@ final class PlayerView: BitmapView {
     override func mouseUp(with event: NSEvent) {
         switch link(at: event) {
         case .open: player.openYTMRS()
-        case .settings: player.showSettings()
         case .quit: NSApp.terminate(nil)
         case nil: break
         }

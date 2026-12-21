@@ -59,12 +59,6 @@ final class Player: NSObject, NSWindowDelegate {
     var root: PlayerView?
     var tick: Timer?
     var closedAt = Date.distantPast
-    lazy var settings = SettingsController()
-
-    func showSettings() {
-        settings.window.delegate = self
-        settings.show(beside: panel?.frame)
-    }
 
     func start() {
         statusItem.button?.image = statusIcon()
@@ -74,10 +68,6 @@ final class Player: NSObject, NSWindowDelegate {
         covers.onLoad = { [weak self] url in self?.coverLoaded(url) }
         link.onSnapshot = { [weak self] snapshot in self?.apply(snapshot) }
         link.connect()
-        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            Look.apply(to: self?.panel?.contentView)
-            self?.root?.needsDisplay = true
-        }
     }
 
     func send(_ text: String) { link.send(text) }
@@ -220,15 +210,8 @@ final class Player: NSObject, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { malloc_zone_pressure_relief(nil, 0) }
     }
 
-    // Gone as soon as you click elsewhere, like a menu; kept while Settings is up, so you see your changes.
-    func windowDidResignKey(_ notification: Notification) {
-        guard notification.object as? NSWindow === panel, !settings.window.isVisible else { return }
-        close()
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        if notification.object as? NSWindow === settings.window { close() }
-    }
+    // Gone as soon as you click elsewhere, like a menu.
+    func windowDidResignKey(_ notification: Notification) { close() }
 }
 
 /// A play mark in a ring, as a template image (macOS tints it for the menu bar).
@@ -252,7 +235,6 @@ func statusIcon() -> NSImage {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-Look.register()
 let player = Player()
 player.start()
 app.run()
