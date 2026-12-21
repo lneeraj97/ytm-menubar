@@ -17,7 +17,7 @@ enum Colors {
     static let chip = pair(light: .black.withAlphaComponent(0.06), dark: .white.withAlphaComponent(0.10))
     /// Painted over the glass: plain glass reads mid-grey in dark mode, while the system Now
     /// Playing popup is near black. Glass's own tintColor is only a hint and can't go that dark.
-    static let panel = pair(light: .clear, dark: .black.withAlphaComponent(0.7))
+    static let panel = pair(light: .clear, dark: .black.withAlphaComponent(0.75))
     static let text = NSColor.labelColor
     static let dim = NSColor.secondaryLabelColor
 }
@@ -35,6 +35,9 @@ enum Layout {
     static let upNextTop: CGFloat = 161
     static let listTop: CGFloat = 195
     static let footerHeight: CGFloat = 32
+    /// Up Next folded down to its heading row.
+    static let upNextHeading: CGFloat = 36
+    static let collapsedHeight = upNextTop + upNextHeading + footerHeight
     static let rowHeight: CGFloat = 42
     static let offlineCard = NSRect(x: 10, y: 10, width: 300, height: offlineHeight - 10 - footerHeight)
     static let offlineButton = NSRect(x: 105, y: 174, width: 110, height: 30)
@@ -166,7 +169,7 @@ final class PopupPanel: NSPanel {
 
 /// The whole popup: the cards, the "Up Next" heading, the footer, and the three live parts.
 final class PlayerView: BitmapView {
-    enum Link { case open, quit }
+    enum Link { case open, upNext, quit }
 
     unowned let player: Player
     let header: HeaderView
@@ -202,7 +205,8 @@ final class PlayerView: BitmapView {
 
     func showConnected() {
         let connected = player.snapshot != nil
-        for view in [header, seek, scroll] { view.isHidden = !connected }
+        for view in [header, seek] { view.isHidden = !connected }
+        scroll.isHidden = !connected || player.upNextCollapsed
         hovered = nil
         needsDisplay = true
     }
@@ -213,6 +217,8 @@ final class PlayerView: BitmapView {
         switch link {
         case .open where player.snapshot == nil: Layout.offlineButton
         case .open: NSRect(x: 10, y: footerY - 5, width: 90, height: 24)
+        case .upNext where player.snapshot == nil: .zero
+        case .upNext: NSRect(x: 10, y: Layout.upNextTop, width: 300, height: Layout.upNextHeading)
         case .quit: NSRect(x: bounds.width - 80, y: footerY - 5, width: 70, height: 24)
         }
     }
@@ -226,12 +232,18 @@ final class PlayerView: BitmapView {
         let openColor = hovered == .open ? Colors.text : Colors.dim
         drawText("Open ytm-rs", in: NSRect(x: 18, y: footerY, width: 120, height: 14), font: small, color: openColor)
         fillRounded(Layout.nowPlaying, radius: Layout.cardRadius, Colors.card)
-        let upNext = NSRect(x: 10, y: Layout.upNextTop, width: 300, height: Layout.height - Layout.footerHeight - Layout.upNextTop)
+        let upNext = NSRect(x: 10, y: Layout.upNextTop, width: 300, height: bounds.height - Layout.footerHeight - Layout.upNextTop)
         fillRounded(upNext, radius: Layout.cardRadius, Colors.card)
+        if hovered == .upNext { fillRounded(rect(.upNext), radius: Layout.cardRadius, Colors.hover) }
         let label = NSRect(x: 22, y: Layout.upNextTop + 10, width: 276, height: 16)
         drawText("Up Next", in: label, font: .systemFont(ofSize: 12, weight: .semibold), color: Colors.text)
         let count = snapshot.upNext.count
-        drawText(count == 1 ? "1 song" : "\(count) songs", in: label, font: .systemFont(ofSize: 12), color: Colors.dim, alignment: .right)
+        drawText(count == 1 ? "1 song" : "\(count) songs", in: label.insetBy(dx: 9, dy: 0).offsetBy(dx: -9, dy: 0),
+                 font: .systemFont(ofSize: 12), color: Colors.dim, alignment: .right)
+        let chevron = player.upNextCollapsed ? "chevron.right" : "chevron.down"
+        if let icon = symbol(chevron, size: 10, color: hovered == .upNext ? Colors.text : Colors.dim) {
+            drawSymbol(icon, centeredIn: NSRect(x: label.maxX - 10, y: label.minY, width: 10, height: label.height))
+        }
     }
 
     func drawOffline() {
@@ -262,7 +274,7 @@ final class PlayerView: BitmapView {
 
     func link(at event: NSEvent) -> Link? {
         let point = convert(event.locationInWindow, from: nil)
-        return [Link.open, .quit].first { rect($0).contains(point) }
+        return [Link.open, .upNext, .quit].first { rect($0).contains(point) }
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -280,6 +292,7 @@ final class PlayerView: BitmapView {
     override func mouseUp(with event: NSEvent) {
         switch link(at: event) {
         case .open: player.openYTMRS()
+        case .upNext: player.toggleUpNext()
         case .quit: NSApp.terminate(nil)
         case nil: break
         }

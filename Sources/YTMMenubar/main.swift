@@ -155,7 +155,22 @@ final class Player: NSObject, NSWindowDelegate {
     }
 
     /// Full height with a song, shorter while ytm-rs is away.
-    var panelHeight: CGFloat { snapshot == nil ? Layout.offlineHeight : Layout.height }
+    var panelHeight: CGFloat {
+        if snapshot == nil { return Layout.offlineHeight }
+        return upNextCollapsed ? Layout.collapsedHeight : Layout.height
+    }
+
+    /// Remembered across launches.
+    var upNextCollapsed: Bool {
+        get { UserDefaults.standard.bool(forKey: "upNextCollapsed") }
+        set { UserDefaults.standard.set(newValue, forKey: "upNextCollapsed") }
+    }
+
+    func toggleUpNext() {
+        upNextCollapsed.toggle()
+        root?.showConnected()
+        fitPanel()
+    }
 
     func open() {
         guard let button = statusItem.button?.window?.frame else { return }
@@ -181,7 +196,7 @@ final class Player: NSObject, NSWindowDelegate {
         updateTick()
     }
 
-    /// Grow or shrink from the bottom when ytm-rs comes or goes, the top staying under the icon.
+    /// Grow or shrink from the bottom when ytm-rs comes or goes or Up Next folds, the top staying under the icon.
     func fitPanel() {
         guard let panel, panel.frame.height != panelHeight else { return }
         var frame = panel.frame
