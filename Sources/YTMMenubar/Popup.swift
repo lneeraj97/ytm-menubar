@@ -31,7 +31,8 @@ enum Layout {
     static let panelRadius: CGFloat = 18
     static let cardRadius: CGFloat = 14
     static let nowPlaying = NSRect(x: 10, y: 10, width: 300, height: 141)
-    static let seek = NSRect(x: 10, y: 78, width: 300, height: 21)
+    /// Taller than the bar, filling the gap between the cover and the controls, so it's easy to grab.
+    static let seek = NSRect(x: 10, y: 72, width: 300, height: 32)
     static let upNextTop: CGFloat = 161
     static let listTop: CGFloat = 195
     static let footerHeight: CGFloat = 32
@@ -437,15 +438,33 @@ final class SeekView: BitmapView {
         drawText(left, in: NSRect(x: 12, y: textY, width: leftWidth + 2, height: 13), font: font, color: Colors.dim)
         drawText(right, in: NSRect(x: bounds.width - 12 - rightWidth - 2, y: textY, width: rightWidth + 2, height: 13), font: font, color: Colors.dim, alignment: .right)
 
-        // The whole row's height is the target around a 5 pt bar that thickens on hover.
+        // The whole row's height is the target around a 5 pt bar that thickens and shows a knob on hover.
         barRect = NSRect(x: 20 + leftWidth, y: 0, width: bounds.width - 40 - leftWidth - rightWidth, height: bounds.height)
-        let thickness: CGFloat = hovering || dragFraction != nil ? 7 : 5
+        let active = hovering || dragFraction != nil
+        let thickness: CGFloat = active ? 7 : 5
         let line = NSRect(x: barRect.minX, y: barRect.midY - thickness / 2, width: barRect.width, height: thickness)
         fillRounded(line, radius: thickness / 2, Colors.track)
         let done = duration > 0 ? min(1, Double(elapsed) / Double(duration)) : 0
         var filled = line
         filled.size.width = max(thickness, line.width * done)
         fillRounded(filled, radius: thickness / 2, Colors.text)
+        if active {
+            let knob = NSRect(x: line.minX + line.width * done - 7, y: line.midY - 7, width: 14, height: 14)
+            // White with a soft shadow, so it shows on the light card too.
+            let shadow = NSShadow()
+            shadow.shadowColor = .black.withAlphaComponent(0.35)
+            shadow.shadowBlurRadius = 3
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
+            NSGraphicsContext.saveGraphicsState()
+            shadow.set()
+            fillRounded(knob, radius: 7, .white)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+
+    /// The bar plus some slack past each end, so a grab just off the end still counts.
+    func grabbable(_ event: NSEvent) -> Bool {
+        barRect.insetBy(dx: -10, dy: 0).contains(convert(event.locationInWindow, from: nil))
     }
 
     func fraction(at event: NSEvent) -> Double {
@@ -454,7 +473,7 @@ final class SeekView: BitmapView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        let over = barRect.contains(convert(event.locationInWindow, from: nil))
+        let over = grabbable(event)
         if over != hovering {
             hovering = over
             needsDisplay = true
@@ -467,7 +486,7 @@ final class SeekView: BitmapView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard (player.snapshot?.duration ?? 0) > 0, barRect.contains(convert(event.locationInWindow, from: nil)) else { return }
+        guard (player.snapshot?.duration ?? 0) > 0, grabbable(event) else { return }
         dragFraction = fraction(at: event)
         needsDisplay = true
     }
