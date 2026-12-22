@@ -1,5 +1,6 @@
 #!/bin/zsh
 # Builds build/YTM Menubar.app: a release binary, its icon, an Info.plist, an ad-hoc signature.
+# Then installs it in /Applications and restarts it, so the login item runs the latest build.
 set -euo pipefail
 cd "${0:A:h}"
 swift build -c release
@@ -27,4 +28,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 codesign --force --sign - "$app"
-echo "$app"
+
+pkill -x YTMMenubar || true
+rm -rf "/Applications/YTM Menubar.app"
+cp -R "$app" /Applications/
+open "/Applications/YTM Menubar.app"
+echo "/Applications/YTM Menubar.app"

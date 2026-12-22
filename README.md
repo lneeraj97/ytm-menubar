@@ -29,7 +29,7 @@ until it's merged, this app needs a ytm-rs built with that change.
 Needs the Xcode command line tools (Swift 5.9 or later), macOS 13 or later.
 
 ```sh
-./build.sh          # makes build/YTM Menubar.app (ad-hoc signed)
+./build.sh          # builds YTM Menubar.app (ad-hoc signed), installs it in /Applications, restarts it
 swift test          # protocol and cover tests
 swift scripts/make-icon.swift   # redraws AppIcon.icns, only if you change the icon
 ```
@@ -37,7 +37,7 @@ swift scripts/make-icon.swift   # redraws AppIcon.icns, only if you change the i
 ## Run
 
 1. In ytm-rs, turn on **Settings › Stream Deck** (the remote control).
-2. Open `build/YTM Menubar.app`. It shows up only in the menu bar, not in the Dock.
+2. `./build.sh` installs and starts `/Applications/YTM Menubar.app`. It shows up only in the menu bar, not in the Dock.
    Until ytm-rs answers, the popup says so, offers to open it, and the app retries every
    2 seconds.
 
