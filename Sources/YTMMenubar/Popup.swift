@@ -22,12 +22,12 @@ enum Colors {
     static let dim = NSColor.secondaryLabelColor
 }
 
-/// Two cards on the panel: Now Playing on top, Up Next below, a footer line under them.
+/// Two cards on the panel: Now Playing on top, Up Next below.
 /// While ytm-rs is away the panel is shorter and holds one card that says so.
 enum Layout {
     static let width: CGFloat = 320
-    static let height: CGFloat = 560
-    static let offlineHeight: CGFloat = 296
+    static let height: CGFloat = 538
+    static let offlineHeight: CGFloat = 274
     static let panelRadius: CGFloat = 18
     static let cardRadius: CGFloat = 14
     static let nowPlaying = NSRect(x: 10, y: 10, width: 300, height: 141)
@@ -35,12 +35,12 @@ enum Layout {
     static let seek = NSRect(x: 10, y: 72, width: 300, height: 32)
     static let upNextTop: CGFloat = 161
     static let listTop: CGFloat = 195
-    static let footerHeight: CGFloat = 32
+    static let margin: CGFloat = 10
     /// Up Next folded down to its heading row.
     static let upNextHeading: CGFloat = 36
-    static let collapsedHeight = upNextTop + upNextHeading + footerHeight
+    static let collapsedHeight = upNextTop + upNextHeading + margin
     static let rowHeight: CGFloat = 42
-    static let offlineCard = NSRect(x: 10, y: 10, width: 300, height: offlineHeight - 10 - footerHeight)
+    static let offlineCard = NSRect(x: 10, y: 10, width: 300, height: offlineHeight - 2 * margin)
     static let offlineButton = NSRect(x: 105, y: 174, width: 110, height: 30)
 }
 
@@ -166,11 +166,22 @@ class BitmapView: NSView {
 
 final class PopupPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+
+    // The app has no menu bar of its own, so ⌘Q is caught here.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "q" else {
+            return super.performKeyEquivalent(with: event)
+        }
+        NSApp.terminate(nil)
+        return true
+    }
+
+    override func cancelOperation(_ sender: Any?) { player.close() }
 }
 
-/// The whole popup: the cards, the "Up Next" heading, the footer, and the three live parts.
+/// The whole popup: the cards, the "Up Next" heading, and the three live parts.
 final class PlayerView: BitmapView {
-    enum Link { case open, upNext, quit }
+    enum Link { case open, upNext }
 
     unowned let player: Player
     let header: HeaderView
@@ -187,7 +198,7 @@ final class PlayerView: BitmapView {
         table = QueueTable(player: player)
         super.init(frame: NSRect(x: 0, y: 0, width: Layout.width, height: height))
 
-        let listBottom = Layout.height - Layout.footerHeight - 6
+        let listBottom = Layout.height - Layout.margin - 6
         scroll.frame = NSRect(x: 16, y: Layout.listTop, width: Layout.width - 32, height: listBottom - Layout.listTop)
         let clip = QueueClipView()
         clip.drawsBackground = false
@@ -204,6 +215,12 @@ final class PlayerView: BitmapView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    // The layer holds one bitmap, so redraw as the panel grows or shrinks rather than stretch it.
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsDisplay = true
+    }
+
     func showConnected() {
         let connected = player.snapshot != nil
         for view in [header, seek] { view.isHidden = !connected }
@@ -212,28 +229,21 @@ final class PlayerView: BitmapView {
         needsDisplay = true
     }
 
-    var footerY: CGFloat { bounds.height - 25 }
-
     func rect(_ link: Link) -> NSRect {
         switch link {
         case .open where player.snapshot == nil: Layout.offlineButton
-        case .open: NSRect(x: 10, y: footerY - 5, width: 90, height: 24)
+        case .open: .zero
         case .upNext where player.snapshot == nil: .zero
         case .upNext: NSRect(x: 10, y: Layout.upNextTop, width: 300, height: Layout.upNextHeading)
-        case .quit: NSRect(x: bounds.width - 80, y: footerY - 5, width: 70, height: 24)
         }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         fillRounded(bounds, radius: Layout.panelRadius, Colors.panel)
-        let quitColor = hovered == .quit ? Colors.text : Colors.dim
-        drawText("Quit ⌘Q", in: NSRect(x: 0, y: footerY, width: bounds.width - 18, height: 14), font: small, color: quitColor, alignment: .right)
         guard let snapshot = player.snapshot else { return drawOffline() }
 
-        let openColor = hovered == .open ? Colors.text : Colors.dim
-        drawText("Open ytm-rs", in: NSRect(x: 18, y: footerY, width: 120, height: 14), font: small, color: openColor)
         fillRounded(Layout.nowPlaying, radius: Layout.cardRadius, Colors.card)
-        let upNext = NSRect(x: 10, y: Layout.upNextTop, width: 300, height: bounds.height - Layout.footerHeight - Layout.upNextTop)
+        let upNext = NSRect(x: 10, y: Layout.upNextTop, width: 300, height: bounds.height - Layout.margin - Layout.upNextTop)
         fillRounded(upNext, radius: Layout.cardRadius, Colors.card)
         if hovered == .upNext { fillRounded(rect(.upNext), radius: Layout.cardRadius, Colors.hover) }
         let label = NSRect(x: 22, y: Layout.upNextTop + 10, width: 276, height: 16)
@@ -275,7 +285,7 @@ final class PlayerView: BitmapView {
 
     func link(at event: NSEvent) -> Link? {
         let point = convert(event.locationInWindow, from: nil)
-        return [Link.open, .upNext, .quit].first { rect($0).contains(point) }
+        return [Link.open, .upNext].first { rect($0).contains(point) }
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -294,7 +304,6 @@ final class PlayerView: BitmapView {
         switch link(at: event) {
         case .open: player.openYTMRS()
         case .upNext: player.toggleUpNext()
-        case .quit: NSApp.terminate(nil)
         case nil: break
         }
     }
@@ -336,6 +345,8 @@ final class HeaderView: BitmapView {
     unowned let player: Player
     var hovered: Button?
     var pressed: Button?
+    /// The cover and title: a click here opens ytm-rs.
+    let openArea = NSRect(x: 12, y: 12, width: 240, height: 48)
 
     init(player: Player) {
         self.player = player
@@ -355,7 +366,7 @@ final class HeaderView: BitmapView {
 
     func draw(_ button: Button, _ snapshot: Snapshot) {
         let frame = button.frame
-        let accent = NSColor.controlAccentColor
+        let accent = player.coverColor() ?? .controlAccentColor
         let on = switch button {
         case .shuffle: snapshot.shuffle
         case .repeatMode: snapshot.repeatMode != "off"
@@ -399,8 +410,13 @@ final class HeaderView: BitmapView {
         needsDisplay = true
     }
 
+    override func resetCursorRects() { addCursorRect(openArea, cursor: .pointingHand) }
+
     override func mouseUp(with event: NSEvent) {
-        guard let pressed else { return }
+        guard let pressed else {
+            if openArea.contains(convert(event.locationInWindow, from: nil)) { player.openYTMRS() }
+            return
+        }
         self.pressed = nil
         needsDisplay = true
         if button(at: event) == pressed { player.send(command(pressed.command)) }
@@ -447,7 +463,7 @@ final class SeekView: BitmapView {
         let done = duration > 0 ? min(1, Double(elapsed) / Double(duration)) : 0
         var filled = line
         filled.size.width = max(thickness, line.width * done)
-        fillRounded(filled, radius: thickness / 2, Colors.text)
+        fillRounded(filled, radius: thickness / 2, player.coverColor() ?? Colors.text)
         if active {
             let knob = NSRect(x: line.minX + line.width * done - 7, y: line.midY - 7, width: 14, height: 14)
             // White with a soft shadow, so it shows on the light card too.

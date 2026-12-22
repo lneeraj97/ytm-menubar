@@ -6,6 +6,8 @@ import AppKit
 /// Cover art, downloaded small and kept in memory only.
 final class Covers {
     let cache = NSCache<NSString, NSImage>()
+    /// Each cover's most vivid colour, or none for a grey cover.
+    var colors: [String: NSColor] = [:]
     var loading = Set<String>()
     let session: URLSession
     var onLoad: (String) -> Void = { _ in }
@@ -25,6 +27,7 @@ final class Covers {
             self.loading.remove(url)
             guard let data, let image = Covers.square(data, pixels: 96) else { return }
             self.cache.setObject(image, forKey: url as NSString, cost: 96 * 96 * 4)
+            self.colors[url] = image.cgImage(forProposedRect: nil, context: nil, hints: nil).flatMap(Covers.vividColor)
             self.onLoad(url)
         }.resume()
         return nil
@@ -44,6 +47,27 @@ final class Covers {
         context.draw(square, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
         guard let small = context.makeImage() else { return nil }
         return NSImage(cgImage: small, size: NSSize(width: pixels / 2, height: pixels / 2))
+    }
+
+    /// The most vivid of an 8x8 shrink of the cover, made light enough to read in dark mode
+    /// and dark enough in light mode. Nil for a mostly grey cover.
+    static func vividColor(_ image: CGImage) -> NSColor? {
+        let side = 8
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let context = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        let colors: [NSColor] = stride(from: 0, to: pixels.count, by: 4).map { i in
+            let red = CGFloat(pixels[i]) / 255, green = CGFloat(pixels[i + 1]) / 255, blue = CGFloat(pixels[i + 2]) / 255
+            return NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+        }
+        func vividness(_ color: NSColor) -> CGFloat { color.saturationComponent * color.brightnessComponent }
+        guard let best = colors.max(by: { vividness($0) < vividness($1) }),
+              best.saturationComponent > 0.25, best.brightnessComponent > 0.2 else { return nil }
+        let hue = best.hueComponent, saturation = best.saturationComponent
+        return Colors.pair(light: NSColor(hue: hue, saturation: max(saturation, 0.5), brightness: 0.55, alpha: 1),
+                           dark: NSColor(hue: hue, saturation: min(saturation, 0.55), brightness: 0.95, alpha: 1))
     }
 }
 
@@ -71,6 +95,9 @@ final class Player: NSObject, NSWindowDelegate {
     }
 
     func send(_ text: String) { link.send(text) }
+
+    /// The playing song's cover colour, once its cover has loaded.
+    func coverColor() -> NSColor? { snapshot?.coverURL.flatMap { covers.colors[$0] } }
 
     func seek(to seconds: Double) {
         snapshot?.position = Int(seconds)
@@ -141,7 +168,10 @@ final class Player: NSObject, NSWindowDelegate {
 
     func coverLoaded(_ url: String) {
         guard let root else { return }
-        if snapshot?.coverURL == url { root.header.needsDisplay = true }
+        if snapshot?.coverURL == url {
+            root.header.needsDisplay = true
+            root.seek.needsDisplay = true
+        }
         root.table.enumerateAvailableRowViews { rowView, _ in
             if let row = rowView.view(atColumn: 0) as? QueueRowView, row.item?.coverURL == url { row.needsDisplay = true }
         }
@@ -192,7 +222,9 @@ final class Player: NSObject, NSWindowDelegate {
         self.panel = panel
         self.root = root
         root.table.reloadData()
+        panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.15; panel.animator().alphaValue = 1 }
         updateTick()
     }
 
@@ -202,8 +234,13 @@ final class Player: NSObject, NSWindowDelegate {
         var frame = panel.frame
         frame.origin.y += frame.height - panelHeight
         frame.size.height = panelHeight
-        panel.setFrame(frame, display: true)
-        panel.invalidateShadow()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().setFrame(frame, display: true)
+        } completionHandler: {
+            panel.invalidateShadow()
+        }
     }
 
     /// Starts ytm-rs, or brings its window forward if it's running.
@@ -214,7 +251,9 @@ final class Player: NSObject, NSWindowDelegate {
     }
 
     func close() {
-        panel?.orderOut(nil)
+        if let panel {
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel.animator().alphaValue = 0 } completionHandler: { panel.orderOut(nil) }
+        }
         panel?.delegate = nil
         panel = nil
         root = nil

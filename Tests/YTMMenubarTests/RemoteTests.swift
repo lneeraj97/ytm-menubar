@@ -61,4 +61,20 @@ final class RemoteTests: XCTestCase {
         XCTAssertEqual(image.size, NSSize(width: 40, height: 40))
         XCTAssertEqual(image.cgImage(forProposedRect: nil, context: nil, hints: nil)?.width, 80)
     }
+
+    func testVividColor() throws {
+        func solid(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> CGImage {
+            let context = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            context.setFillColor(red: red, green: green, blue: blue, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+            return context.makeImage()!
+        }
+        XCTAssertNil(Covers.vividColor(solid(0.5, 0.5, 0.5)), "a grey cover has no colour")
+        let red = try XCTUnwrap(Covers.vividColor(solid(0.9, 0.1, 0.1)))
+        NSAppearance(named: .darkAqua)!.performAsCurrentDrawingAppearance {
+            let resolved = red.usingColorSpace(.sRGB)!
+            XCTAssertGreaterThan(resolved.redComponent, resolved.greenComponent + 0.3)
+        }
+    }
 }
