@@ -358,6 +358,13 @@ final class HeaderView: BitmapView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let snapshot = player.snapshot else { return }
+        // A glow in the cover's colour, strongest at the top of the card, fading out by the controls.
+        if let glow = player.coverColor()?.usingColorSpace(.sRGB) {
+            let card = NSBezierPath(roundedRect: bounds, xRadius: Layout.cardRadius, yRadius: Layout.cardRadius)
+            // Colour shows less on the light card, so it starts stronger there.
+            let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            NSGradient(colors: [glow.withAlphaComponent(dark ? 0.1 : 0.4), glow.withAlphaComponent(0)])?.draw(in: card, angle: 90)
+        }
         drawCover(player.covers.image(snapshot.coverURL), in: NSRect(x: 12, y: 12, width: 48, height: 48), radius: 8)
         drawText(snapshot.title, in: NSRect(x: 70, y: 18, width: 182, height: 17), font: .systemFont(ofSize: 13, weight: .semibold), color: Colors.text)
         drawText(snapshot.artist, in: NSRect(x: 70, y: 37, width: 182, height: 16), font: .systemFont(ofSize: 12), color: Colors.dim)
