@@ -83,18 +83,13 @@ final class Player: NSObject, NSWindowDelegate {
     var root: PlayerView?
     var tick: Timer?
     var closedAt = Date.distantPast
-    /// Watches for clicks on the icon while the popup is open (macOS 27).
+    /// Watches for clicks on the icon while the popup is open.
     var iconClicks: Any?
 
     func start() {
         statusItem.button?.image = statusIcon()
         statusItem.button?.toolTip = "ytm-rs"
-        if #available(macOS 27.0, *) {
-            statusItem.expandedInterfaceDelegate = self
-        } else {
-            statusItem.button?.target = self
-            statusItem.button?.action = #selector(toggle)
-        }
+        statusItem.expandedInterfaceDelegate = self
         covers.onLoad = { [weak self] url in self?.coverLoaded(url) }
         link.onSnapshot = { [weak self] snapshot in self?.apply(snapshot) }
         link.connect()
@@ -183,13 +178,6 @@ final class Player: NSObject, NSWindowDelegate {
         }
     }
 
-    @objc func toggle() {
-        if panel != nil { return close() }
-        // The click that took focus from the popup already closed it.
-        if Date().timeIntervalSince(closedAt) < 0.3 { return }
-        open()
-    }
-
     /// Full height with a song, shorter while ytm-rs is away.
     var panelHeight: CGFloat {
         if snapshot == nil { return Layout.offlineHeight }
@@ -231,11 +219,9 @@ final class Player: NSObject, NSWindowDelegate {
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { $0.duration = 0.15; panel.animator().alphaValue = 1 }
-        // Before macOS 27. A turn later: the button clears its own highlight once the click ends.
-        DispatchQueue.main.async { self.statusItem.button?.highlight(self.panel != nil) }
         updateTick()
         link.connect()
-        if #available(macOS 27.0, *) { closeOnIconClick() }
+        closeOnIconClick()
     }
 
     /// macOS 27 doesn't end the session on a quick click on the icon. The menu bar is
@@ -274,11 +260,10 @@ final class Player: NSObject, NSWindowDelegate {
         NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel.animator().alphaValue = 0 } completionHandler: { panel.orderOut(nil) }
         panel.delegate = nil
         self.panel = nil
-        statusItem.button?.highlight(false)
         if let iconClicks { NSEvent.removeMonitor(iconClicks) }
         iconClicks = nil
         // Calls close() again through the delegate, which then has no panel to close.
-        if #available(macOS 27.0, *) { statusItem.expandedInterfaceSession?.cancel() }
+        statusItem.expandedInterfaceSession?.cancel()
         root = nil
         updateTick()
         closedAt = Date()
@@ -292,7 +277,6 @@ final class Player: NSObject, NSWindowDelegate {
 }
 
 /// macOS 27 highlights the icon only while a session is on, and says when to open and close.
-@available(macOS 27.0, *)
 extension Player: NSStatusItemExpandedInterfaceDelegate {
     func statusItem(_ statusItem: NSStatusItem, didBegin expandedInterfaceSession: NSStatusItemExpandedInterfaceSession) {
         // The click that closed the popup can also start a session.

@@ -1,6 +1,6 @@
 // The popup's views. Plain AppKit views that draw themselves, so a snapshot redraws
 // only the part that changed: the seek row once a second, the header on a new song,
-// the list when the queue changes. They sit on glass (or a blur before macOS 26), so
+// the list when the queue changes. They sit on glass, so
 // every color is a system one or a light/dark pair.
 
 import AppKit
@@ -96,35 +96,19 @@ func drawSymbol(_ image: NSImage, centeredIn frame: NSRect, fraction: CGFloat = 
                fraction: fraction, respectFlipped: true, hints: nil)
 }
 
-/// The glass the popup sits on: Liquid Glass on macOS 26 and later, which follows the
-/// Clear/Tinted setting and Reduce Transparency by itself; a popover blur before that.
+/// The glass the popup sits on: Liquid Glass, which follows the
+/// Clear/Tinted setting and Reduce Transparency by itself.
 func glassBackground(holding content: NSView) -> NSView {
     content.autoresizingMask = [.width, .height]
-    if #available(macOS 26, *) {
-        let glass = NSGlassEffectView(frame: content.frame)
-        glass.cornerRadius = Layout.panelRadius
-        glass.contentView = content
-        // Without the clip a dark, nearly square backing shows past the rounded corners.
-        glass.wantsLayer = true
-        glass.layer?.cornerRadius = Layout.panelRadius
-        glass.layer?.cornerCurve = .continuous
-        glass.layer?.masksToBounds = true
-        return glass
-    }
-    let blur = NSVisualEffectView(frame: content.frame)
-    blur.material = .popover
-    blur.blendingMode = .behindWindow
-    blur.state = .active
-    let r = Layout.panelRadius
-    let mask = NSImage(size: NSSize(width: r * 2 + 1, height: r * 2 + 1), flipped: false) { rect in
-        NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
-        return true
-    }
-    mask.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r)
-    mask.resizingMode = .stretch
-    blur.maskImage = mask
-    blur.addSubview(content)
-    return blur
+    let glass = NSGlassEffectView(frame: content.frame)
+    glass.cornerRadius = Layout.panelRadius
+    glass.contentView = content
+    // Without the clip a dark, nearly square backing shows past the rounded corners.
+    glass.wantsLayer = true
+    glass.layer?.cornerRadius = Layout.panelRadius
+    glass.layer?.cornerCurve = .continuous
+    glass.layer?.masksToBounds = true
+    return glass
 }
 
 /// A view that draws on the CPU into a bitmap and hands that to its layer. A plain

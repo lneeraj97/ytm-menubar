@@ -3,8 +3,8 @@
 A small menu bar player for [ytm-rs](https://github.com/grapedjuice/ytm-rs), in Swift and
 AppKit with no other dependencies. Click the menu bar icon for a popup with two cards, in
 the style of Control Center: Now Playing (the song, a like button, a seek bar, and play
-controls with shuffle and repeat) and Up next. It sits on Liquid Glass on macOS 26 and
-later, and follows light and dark mode and your accent color. ytm-rs still does all the
+controls with shuffle and repeat) and Up next. It sits on Liquid Glass
+and follows light and dark mode and your accent color. ytm-rs still does all the
 playing: this app only talks to it over ytm-rs's local remote-control WebSocket
 (`ws://127.0.0.1:26540`).
 
@@ -26,7 +26,7 @@ until it's merged, this app needs a ytm-rs built with that change.
 
 ## Build
 
-Building needs the Xcode 27 command line tools (the macOS 27 SDK). The app runs on macOS 13 or later.
+Needs macOS 27 and the Xcode 27 command line tools.
 
 ```sh
 ./build.sh          # builds YTM Menubar.app (ad-hoc signed), installs it in /Applications, restarts it
@@ -52,8 +52,8 @@ To start it at login, add the app in **System Settings › General › Login Ite
 - Views draw on the CPU into a small bitmap that becomes their layer's contents.
   Plain `draw(_:)` views, once redrawn, make AppKit draw on the GPU, which cost
   about 120 MB of graphics memory here.
-- The views draw with transparent backgrounds over the system's glass (or a blur before
-  macOS 26), so the glass, light and dark mode, and Reduce Transparency are the system's job.
+- The views draw with transparent backgrounds over the system's glass,
+  so the glass, light and dark mode, and Reduce Transparency are the system's job.
 - Covers are fetched at 96 px (the largest size shown, 48 pt at 2x), only for rows on screen,
   and kept in a 4 MB in-memory cache.
 
