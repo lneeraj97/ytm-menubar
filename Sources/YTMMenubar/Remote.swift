@@ -118,7 +118,9 @@ final class RemoteLink: NSObject {
         super.init()
     }
 
+    /// Tries once. Does nothing if already connected.
     func connect() {
+        guard task == nil else { return }
         let task = session.webSocketTask(with: Self.url)
         task.maximumMessageSize = 1 << 20
         self.task = task
@@ -143,7 +145,6 @@ final class RemoteLink: NSObject {
                 task.cancel()
                 self.task = nil
                 self.onSnapshot(nil)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.connect() }
             }
         }
     }

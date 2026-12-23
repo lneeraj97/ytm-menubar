@@ -83,12 +83,18 @@ final class Player: NSObject, NSWindowDelegate {
     var root: PlayerView?
     var tick: Timer?
     var closedAt = Date.distantPast
+    /// Watches for clicks on the icon while the popup is open (macOS 27).
+    var iconClicks: Any?
 
     func start() {
         statusItem.button?.image = statusIcon()
         statusItem.button?.toolTip = "ytm-rs"
-        statusItem.button?.target = self
-        statusItem.button?.action = #selector(toggle)
+        if #available(macOS 27.0, *) {
+            statusItem.expandedInterfaceDelegate = self
+        } else {
+            statusItem.button?.target = self
+            statusItem.button?.action = #selector(toggle)
+        }
         covers.onLoad = { [weak self] url in self?.coverLoaded(url) }
         link.onSnapshot = { [weak self] snapshot in self?.apply(snapshot) }
         link.connect()
@@ -225,7 +231,20 @@ final class Player: NSObject, NSWindowDelegate {
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { $0.duration = 0.15; panel.animator().alphaValue = 1 }
+        // Before macOS 27. A turn later: the button clears its own highlight once the click ends.
+        DispatchQueue.main.async { self.statusItem.button?.highlight(self.panel != nil) }
         updateTick()
+        link.connect()
+        if #available(macOS 27.0, *) { closeOnIconClick() }
+    }
+
+    /// macOS 27 doesn't end the session on a quick click on the icon. The menu bar is
+    /// another process, so that click only shows up in a global monitor.
+    func closeOnIconClick() {
+        iconClicks = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
+            guard let self, self.statusItem.button?.window?.frame.contains(NSEvent.mouseLocation) == true else { return }
+            self.close()
+        }
     }
 
     /// Grow or shrink from the bottom when ytm-rs comes or goes or Up Next folds, the top staying under the icon.
@@ -251,11 +270,15 @@ final class Player: NSObject, NSWindowDelegate {
     }
 
     func close() {
-        if let panel {
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel.animator().alphaValue = 0 } completionHandler: { panel.orderOut(nil) }
-        }
-        panel?.delegate = nil
-        panel = nil
+        guard let panel else { return }
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel.animator().alphaValue = 0 } completionHandler: { panel.orderOut(nil) }
+        panel.delegate = nil
+        self.panel = nil
+        statusItem.button?.highlight(false)
+        if let iconClicks { NSEvent.removeMonitor(iconClicks) }
+        iconClicks = nil
+        // Calls close() again through the delegate, which then has no panel to close.
+        if #available(macOS 27.0, *) { statusItem.expandedInterfaceSession?.cancel() }
         root = nil
         updateTick()
         closedAt = Date()
@@ -266,6 +289,18 @@ final class Player: NSObject, NSWindowDelegate {
 
     // Gone as soon as you click elsewhere, like a menu.
     func windowDidResignKey(_ notification: Notification) { close() }
+}
+
+/// macOS 27 highlights the icon only while a session is on, and says when to open and close.
+@available(macOS 27.0, *)
+extension Player: NSStatusItemExpandedInterfaceDelegate {
+    func statusItem(_ statusItem: NSStatusItem, didBegin expandedInterfaceSession: NSStatusItemExpandedInterfaceSession) {
+        // The click that closed the popup can also start a session.
+        if Date().timeIntervalSince(closedAt) < 0.3 { return expandedInterfaceSession.cancel() }
+        open()
+    }
+
+    func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) { close() }
 }
 
 /// A play mark in a ring, as a template image (macOS tints it for the menu bar).

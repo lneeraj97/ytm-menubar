@@ -27,7 +27,7 @@ enum Colors {
 enum Layout {
     static let width: CGFloat = 320
     static let height: CGFloat = 538
-    static let offlineHeight: CGFloat = 274
+    static let offlineHeight: CGFloat = 238
     static let panelRadius: CGFloat = 18
     static let cardRadius: CGFloat = 14
     static let nowPlaying = NSRect(x: 10, y: 10, width: 300, height: 141)
@@ -41,7 +41,8 @@ enum Layout {
     static let collapsedHeight = upNextTop + upNextHeading + margin
     static let rowHeight: CGFloat = 42
     static let offlineCard = NSRect(x: 10, y: 10, width: 300, height: offlineHeight - 2 * margin)
-    static let offlineButton = NSRect(x: 105, y: 174, width: 110, height: 30)
+    static let offlineButton = NSRect(x: 66, y: 174, width: 110, height: 30)
+    static let retryButton = NSRect(x: 184, y: 174, width: 70, height: 30)
 }
 
 func drawText(_ text: String, in rect: NSRect, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left, wraps: Bool = false) {
@@ -181,7 +182,7 @@ final class PopupPanel: NSPanel {
 
 /// The whole popup: the cards, the "Up Next" heading, and the three live parts.
 final class PlayerView: BitmapView {
-    enum Link { case open, upNext }
+    enum Link { case open, retry, upNext }
 
     unowned let player: Player
     let header: HeaderView
@@ -189,7 +190,6 @@ final class PlayerView: BitmapView {
     let table: QueueTable
     let scroll = NSScrollView()
     var hovered: Link?
-    let small = NSFont.systemFont(ofSize: 11)
 
     init(player: Player, height: CGFloat) {
         self.player = player
@@ -233,6 +233,8 @@ final class PlayerView: BitmapView {
         switch link {
         case .open where player.snapshot == nil: Layout.offlineButton
         case .open: .zero
+        case .retry where player.snapshot == nil: Layout.retryButton
+        case .retry: .zero
         case .upNext where player.snapshot == nil: .zero
         case .upNext: NSRect(x: 10, y: Layout.upNextTop, width: 300, height: Layout.upNextHeading)
         }
@@ -275,17 +277,16 @@ final class PlayerView: BitmapView {
         drawText("Open ytm-rs", in: NSRect(x: button.minX, y: button.minY + 7, width: button.width, height: 17),
                  font: .systemFont(ofSize: 13, weight: .medium), color: .white, alignment: .center)
 
-        let status = "Trying again every 2 seconds"
-        let width = textWidth(status, font: small)
-        let x = (bounds.width - width - 12) / 2
-        NSColor.systemOrange.setFill()
-        NSBezierPath(ovalIn: NSRect(x: x, y: 225, width: 6, height: 6)).fill()
-        drawText(status, in: NSRect(x: x + 12, y: 220, width: width + 2, height: 14), font: small, color: Colors.dim)
+        let retry = Layout.retryButton
+        fillRounded(retry, radius: 8, Colors.chip)
+        if hovered == .retry { fillRounded(retry, radius: 8, Colors.hover) }
+        drawText("Retry", in: NSRect(x: retry.minX, y: retry.minY + 7, width: retry.width, height: 17),
+                 font: .systemFont(ofSize: 13, weight: .medium), color: Colors.text, alignment: .center)
     }
 
     func link(at event: NSEvent) -> Link? {
         let point = convert(event.locationInWindow, from: nil)
-        return [Link.open, .upNext].first { rect($0).contains(point) }
+        return [Link.open, .retry, .upNext].first { rect($0).contains(point) }
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -303,6 +304,7 @@ final class PlayerView: BitmapView {
     override func mouseUp(with event: NSEvent) {
         switch link(at: event) {
         case .open: player.openYTMRS()
+        case .retry: player.link.connect()
         case .upNext: player.toggleUpNext()
         case nil: break
         }

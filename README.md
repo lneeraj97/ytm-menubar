@@ -13,9 +13,9 @@ playing: this app only talks to it over ytm-rs's local remote-control WebSocket
 <img src="docs/popup-light.png" width="320" alt="The same popup in light mode">
 </p>
 
-When ytm-rs isn't running, the popup says so, with a button that opens it:
+When ytm-rs isn't running, the popup says so, with a button that opens it and one that tries to connect again:
 
-<img src="docs/not-running.png" width="320" alt="The popup when ytm-rs isn't running: a message, an Open ytm-rs button, and a line saying it tries again every 2 seconds">
+<img src="docs/not-running.png" width="320" alt="The popup when ytm-rs isn't running: a message, an Open ytm-rs button, and a Retry button">
 
 It uses about 14 MB before you first open it, about 29 MB after,
 and about 37 MB while the popup is open.
@@ -26,7 +26,7 @@ until it's merged, this app needs a ytm-rs built with that change.
 
 ## Build
 
-Needs the Xcode command line tools (Swift 5.9 or later), macOS 13 or later.
+Building needs the Xcode 27 command line tools (the macOS 27 SDK). The app runs on macOS 13 or later.
 
 ```sh
 ./build.sh          # builds YTM Menubar.app (ad-hoc signed), installs it in /Applications, restarts it
@@ -38,8 +38,8 @@ swift scripts/make-icon.swift   # redraws AppIcon.icns, only if you change the i
 
 1. In ytm-rs, turn on **Settings › Stream Deck** (the remote control).
 2. `./build.sh` installs and starts `/Applications/YTM Menubar.app`. It shows up only in the menu bar, not in the Dock.
-   Until ytm-rs answers, the popup says so, offers to open it, and the app retries every
-   2 seconds.
+   Until ytm-rs answers, the popup says so, and offers to open it. The app tries to connect
+   when it starts, each time you open the popup, and when you click **Retry**.
 
 To start it at login, add the app in **System Settings › General › Login Items**.
 
